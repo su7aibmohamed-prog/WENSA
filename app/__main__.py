@@ -80,7 +80,9 @@ async def main() -> None:
 
         bot_session = AiohttpSession(api=TelegramAPIServer.from_base(settings.telegram_api_url))
     bot = create_bot(settings.bot_token.get_secret_value(), session=bot_session)
-    dp = create_dispatcher(factory, RateLimiter(redis), storage)
+    # Redis lock isolation keeps per-user update ordering safe even across several processes.
+    isolation = storage.create_isolation() if storage is not None else None
+    dp = create_dispatcher(factory, RateLimiter(redis), storage, isolation)
 
     me = await _connect(bot)
     if me is None:

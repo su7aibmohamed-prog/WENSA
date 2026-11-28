@@ -86,6 +86,10 @@ async def test_real_process_polls_handles_updates_and_shuts_down(engine):
         texts_sent = [d.get("text", "") for m, d in calls if m in ("sendMessage", "editMessageText")]
         if proc.returncode is not None:
             raise AssertionError((await proc.stdout.read()).decode()[-3000:])
+        if not any("مشاركة مجهولة" in t for t in texts_sent):
+            proc.send_signal(signal.SIGTERM)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=20)
+            raise AssertionError(f"calls={[m for m, _ in calls]}\nlog={out.decode()[-2500:]}")
         assert any("أهلاً بيك في وَنَسَة" in t for t in texts_sent), calls
         assert any("الفضفضة والاعترافات" in t for t in texts_sent)
         assert any("مشاركة مجهولة" in t for t in texts_sent)  # form opened

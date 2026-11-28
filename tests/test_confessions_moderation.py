@@ -12,11 +12,16 @@ from tests.helpers import get_user, make_user
 SECRET = "أنا بحب بت الجيران من زمان وما قدرت أقول ليها"
 
 
-async def _submit_via_bot(c, text=SECRET, kind="confession"):
+async def _submit_via_bot(c, text=SECRET, kind="confession", photo: str | None = None):
     await c.send("/start")
     await c.click(Nav(to="confess").pack())
     await c.click(ConfCB(action="new", kind=kind).pack())
     await c.send(text)
+    if texts.CONFESS_PHOTO_PROMPT.splitlines()[0] in c.last_text:
+        if photo:
+            await c.send_photo(photo)
+        else:
+            await c.click(FormCB(action="skip").pack())
     if "راجع قبل الإرسال" in c.last_text:
         await c.click(FormCB(action="ok").pack())
 
@@ -78,7 +83,7 @@ async def test_admin_approval_publishes_anonymously_and_rewards(make_client, fac
     for leak in ("8004", "Fatima", "fatima_sd"):
         assert leak not in review_text  # moderators never see identity
     await admin.press("انشر")
-    posts = tg.sent(-1001, kinds=("SendMessage",))
+    posts = tg.sent(-1001)
     assert len(posts) == 1
     post = posts[0]
     assert SECRET in post.text and "#1" in post.text

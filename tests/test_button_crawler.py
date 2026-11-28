@@ -26,11 +26,12 @@ async def _prepare_content(factory, bot, make_client):
         poster, _ = await user_service.get_or_create(s, TgUser(id=7001, is_bot=False, first_name="Poster", username="poster"))
         await user_service.set_country(s, poster, "مصر")
         c1 = await confessions.submit(s, poster, ConfessionKind.STORY, "دي قصة جميلة عن الغربة والحنين للبلد")
-        await confessions.submit(s, poster, ConfessionKind.CONFESSION, "اعتراف تجريبي محتاج مراجعة من الإدارة")
+        await confessions.submit(s, poster, ConfessionKind.CONFESSION, "اعتراف تجريبي محتاج مراجعة من الإدارة",
+                                 photo_file_id="PHOTO_CONF")
         ad = await marketplace.submit(s, poster, category="electronics", title="لابتوب مستعمل", description="لابتوب بحالة ممتازة شغال تمام",
-                                      price="300$", city="القاهرة", contact_method="relay")
+                                      price="300$", city="القاهرة", contact_method="relay", photo_file_id="PHOTO_AD")
         await marketplace.submit(s, poster, category="services", title="خدمة ترجمة", description="ترجمة مستندات عربي إنجليزي",
-                                 price=None, city=None, contact_method="username")
+                                 price=None, city=None, contact_method="username", photo_file_id="PHOTO_AD_PENDING")
         pub = Publisher(bot, s)
         await moderation.approve_confession(s, pub, SUPER_ADMIN, c1.id)
         await moderation.approve_ad(s, pub, SUPER_ADMIN, ad.id, "wensa_bot")

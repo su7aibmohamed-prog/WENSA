@@ -91,7 +91,8 @@ async def approve_confession(session: AsyncSession, publisher: Publisher, review
     if conf.status != ContentStatus.PENDING:
         raise ModerationError(ALREADY)
     published = await publisher.publish(
-        ChannelKey.CONFESSIONS, confessions.render_public(conf), report_markup(ReportTarget.CONFESSION, conf.id)
+        ChannelKey.CONFESSIONS, confessions.render_public(conf), report_markup(ReportTarget.CONFESSION, conf.id),
+        photo=conf.photo_file_id,
     )
     conf.status = ContentStatus.APPROVED
     conf.channel_chat_id, conf.channel_message_id = published.chat_id, published.message_id
@@ -144,7 +145,8 @@ async def approve_ad(session: AsyncSession, publisher: Publisher, reviewer: int,
     if ad.contact_method == ContactMethod.RELAY:
         extra = [InlineKeyboardButton(text="📩 تواصل مع المعلن", url=deep_link(bot_username, f"ad_{ad.id}"))]
     published = await publisher.publish(
-        ChannelKey.MAIN, marketplace.render(ad, seller), report_markup(ReportTarget.ADVERTISEMENT, ad.id, extra)
+        ChannelKey.MAIN, marketplace.render(ad, seller), report_markup(ReportTarget.ADVERTISEMENT, ad.id, extra),
+        photo=ad.photo_file_id,
     )
     ad.status = ContentStatus.APPROVED
     ad.channel_chat_id, ad.channel_message_id = published.chat_id, published.message_id

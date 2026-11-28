@@ -41,6 +41,7 @@ from aiogram.types import (
     ChatMemberAdministrator,
     InlineKeyboardMarkup,
     Message,
+    PhotoSize,
     Update,
 )
 from aiogram.types import (
@@ -91,6 +92,17 @@ class MockTelegram(BaseSession):
                 text=method.text,
                 reply_markup=method.reply_markup,
             )
+        if name == "SendPhoto":
+            chat_id = method.chat_id
+            if isinstance(chat_id, int) and chat_id in self.blocked:
+                raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
+            cid = chat_id if isinstance(chat_id, int) else -100999
+            return Message(
+                message_id=next(self._ids), date=datetime.now(UTC),
+                chat=Chat(id=cid, type="private" if cid > 0 else "channel"),
+                photo=[PhotoSize(file_id=str(method.photo), file_unique_id="u", width=800, height=600)],
+                caption=method.caption, reply_markup=method.reply_markup,
+            )
         if name == "GetChatMember":
             return ChatMemberAdministrator(
                 user=TgUser(id=BOT_ID, is_bot=True, first_name="WENSA"),
@@ -102,8 +114,11 @@ class MockTelegram(BaseSession):
         return True  # AnswerCallbackQuery, DeleteMessage, SetMyCommands, ...
 
     # -------- helpers --------
-    def sent(self, chat_id: int | None = None, kinds: tuple[str, ...] = ("SendMessage", "EditMessageText")) -> list[Any]:
+    def sent(self, chat_id: int | None = None, kinds: tuple[str, ...] = ("SendMessage", "EditMessageText", "SendPhoto")) -> list[Any]:
         return [c for c in self.calls if type(c).__name__ in kinds and (chat_id is None or c.chat_id == chat_id)]
+
+    def photos(self, chat_id: int | None = None) -> list[Any]:
+        return self.sent(chat_id, kinds=("SendPhoto",))
 
     def answers(self) -> list[Any]:
         return [c for c in self.calls if type(c).__name__ == "AnswerCallbackQuery"]
@@ -128,8 +143,8 @@ class Client:
         start = len(self.tg.calls)
         result = await self.dp.feed_update(self.bot, update)
         for call in self.tg.calls[start:]:
-            if type(call).__name__ in ("SendMessage", "EditMessageText") and call.chat_id == self.user.id:
-                self.last_text = call.text
+            if type(call).__name__ in ("SendMessage", "EditMessageText", "SendPhoto") and call.chat_id == self.user.id:
+                self.last_text = call.caption if type(call).__name__ == "SendPhoto" else call.text
                 self.last_markup = call.reply_markup if isinstance(call.reply_markup, InlineKeyboardMarkup) else None
                 if type(call).__name__ == "SendMessage":
                     self.last_message_id = 10_000 + start
@@ -140,10 +155,28 @@ class Client:
         msg = Message(message_id=next(self._update_ids), date=datetime.now(UTC), chat=self.chat, from_user=self.user, text=text)
         return await self._feed(Update(update_id=next(self._update_ids), message=msg))
 
-    async def click(self, data: str, chat: Chat | None = None) -> Any:
+    async def send_photo(self, file_id: str, media_group_id: str | None = None) -> Any:
+        msg = Message(message_id=next(self._update_ids), date=datetime.now(UTC), chat=self.chat, from_user=self.user,
+                      photo=[PhotoSize(file_id=file_id + "_small", file_unique_id="s", width=90, height=90),
+                             PhotoSize(file_id=file_id, file_unique_id="b", width=1280, height=960)],
+                      media_group_id=media_group_id)
+        return await self._feed(Update(update_id=next(self._update_ids), message=msg))
+
+    async def send_document(self, file_id: str, mime: str = "image/jpeg") -> Any:
+        from aiogram.types import Document
+
+        msg = Message(message_id=next(self._update_ids), date=datetime.now(UTC), chat=self.chat, from_user=self.user,
+                      document=Document(file_id=file_id, file_unique_id="d", mime_type=mime, file_name="pic.jpg"))
+        return await self._feed(Update(update_id=next(self._update_ids), message=msg))
+
+    async def click(self, data: str, chat: Chat | None = None, on_photo: bool = False) -> Any:
+        extra: dict[str, Any] = (
+            {"photo": [PhotoSize(file_id="p", file_unique_id="p", width=1, height=1)], "caption": self.last_text or "x"}
+            if on_photo else {"text": self.last_text or "x"}
+        )
         msg = Message(
             message_id=self.last_message_id, date=datetime.now(UTC), chat=chat or self.chat,
-            from_user=TgUser(id=BOT_ID, is_bot=True, first_name="WENSA"), text=self.last_text or "x",
+            from_user=TgUser(id=BOT_ID, is_bot=True, first_name="WENSA"), **extra,
         )
         cb = CallbackQuery(id=str(next(self._update_ids)), from_user=self.user, chat_instance="ci", data=data, message=msg)
         return await self._feed(Update(update_id=next(self._update_ids), callback_query=cb))

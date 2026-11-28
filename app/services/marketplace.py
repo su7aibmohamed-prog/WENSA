@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import texts
 from app.core.config import get_settings
-from app.core.constants import AD_DESC_MAX, AD_TITLE_MAX
+from app.core.constants import AD_DESC_MAX, AD_PHOTO_DESC_MAX, AD_TITLE_MAX
 from app.core.enums import AdCategory, ContactMethod, ContentStatus, ModerationItemType
 from app.models import Advertisement, ModerationQueue, User
 from app.services import content_filter, settings_store
@@ -24,6 +24,7 @@ async def submit(
     price: str | None,
     city: str | None,
     contact_method: str,
+    photo_file_id: str | None = None,
 ) -> Advertisement:
     if user.is_banned:
         raise SubmissionError(texts.BANNED)
@@ -51,6 +52,7 @@ async def submit(
         country=profile.country,
         city=(city or profile.city or "").strip()[:64] or None,
         contact_method=contact.value,
+        photo_file_id=photo_file_id,
         status=ContentStatus.PENDING,
     )
     session.add(ad)
@@ -71,7 +73,10 @@ def render(ad: Advertisement, seller: User | None, public: bool = True) -> str:
     ]
     if ad.price:
         lines.append(f"💰 السعر: {esc(ad.price)}")
-    lines += ["", esc(ad.description), ""]
+    desc = ad.description
+    if ad.photo_file_id and len(desc) > AD_PHOTO_DESC_MAX:  # keep photo captions under Telegram's 1024 limit
+        desc = desc[: AD_PHOTO_DESC_MAX - 1].rstrip() + "…"
+    lines += ["", esc(desc), ""]
     if ad.contact_method == ContactMethod.USERNAME and seller and seller.username:
         lines.append(f"📞 التواصل: @{esc(seller.username)}")
     else:
@@ -79,7 +84,7 @@ def render(ad: Advertisement, seller: User | None, public: bool = True) -> str:
     if ad.expires_at:
         lines.append(f"⌛ صالح لحدي: {fmt_date(ad.expires_at)}")
     if not public:
-        lines.insert(0, f"🗂 <b>مراجعة إعلان #{ad.id}</b>\n")
+        lines.insert(0, f"🗂 <b>مراجعة إعلان #{ad.id}</b>" + (f" · {texts.PHOTO_ATTACHED}" if ad.photo_file_id else "") + "\n")
     lines.append(f"\n#{ad.id} — {texts.BRAND}")
     return "\n".join(lines)
 

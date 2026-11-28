@@ -3,8 +3,8 @@
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.base import BaseStorage
-from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.base import BaseEventIsolation, BaseStorage
+from aiogram.fsm.storage.memory import MemoryStorage, SimpleEventIsolation
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin import content as admin_content
@@ -41,9 +41,12 @@ def create_dispatcher(
     session_factory: async_sessionmaker[AsyncSession],
     limiter: RateLimiter,
     storage: BaseStorage | None = None,
+    events_isolation: BaseEventIsolation | None = None,
 ) -> Dispatcher:
     set_session_factory(session_factory)
-    dp = Dispatcher(storage=storage or MemoryStorage())
+    # Event isolation serialises updates per user/chat: without it, two quick taps run concurrently
+    # and can race on FSM state (e.g. one handler clearing data the other just wrote).
+    dp = Dispatcher(storage=storage or MemoryStorage(), events_isolation=events_isolation or SimpleEventIsolation())
     dp["limiter"] = limiter
 
     # Private chats only: the bot ignores group/supergroup chatter (channel-post report buttons still work).

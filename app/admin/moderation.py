@@ -9,7 +9,7 @@ from app.bot.callbacks import AdmCB
 from app.bot.feedback import badges_lines
 from app.bot.filters.roles import HasPermission, IsStaff
 from app.bot.keyboards.common import btn, pager
-from app.bot.ui import show
+from app.bot.ui import show, show_media
 from app.core import texts
 from app.core.enums import ContentStatus, ModerationItemType, Permission, ReportTarget, Role
 from app.models import Advertisement, Confession, User
@@ -56,12 +56,12 @@ async def _show_next(cb: CallbackQuery, session: AsyncSession, t: str, after: in
     if item_type is ModerationItemType.CONFESSION:
         conf = await session.get(Confession, item.item_id)
         assert conf is not None
-        text = confessions.render_for_moderator(conf)
+        text, photo = confessions.render_for_moderator(conf), conf.photo_file_id
     else:
         ad = await session.get(Advertisement, item.item_id)
         assert ad is not None
         seller = await session.get(User, ad.user_id)
-        text = marketplace.render(ad, seller, public=False)
+        text, photo = marketplace.render(ad, seller, public=False), ad.photo_file_id
     i = item.item_id
     rows = [
         [btn("✅ انشر", AdmCB(s="mod", a="ok", id=i, x=t)), btn("❌ ارفض", AdmCB(s="mod", a="rj", id=i, x=t))],
@@ -69,7 +69,13 @@ async def _show_next(cb: CallbackQuery, session: AsyncSession, t: str, after: in
     ]
     if t == "c" and role_has(role, Permission.REVEAL_IDENTITY):
         rows.append([btn("👁 كشف المرسل (يتسجل في السجل)", AdmCB(s="mod", a="reveal", id=i, x=t))])
-    await show(cb, prefix + text, back_admin(rows, back=MOD))
+    body = prefix + text
+    if photo and len(body) > 1024:  # caption limit: show the full text first, then the photo with the actions
+        await show(cb, body, None)
+        body = f"📷 الصورة المرفقة بالعنصر #{i}"
+        await show_media(cb, body, back_admin(rows, back=MOD), photo, replace=False)
+        return
+    await show_media(cb, body, back_admin(rows, back=MOD), photo)
 
 
 @router.callback_query(AdmCB.filter((F.s == "mod") & (F.a == "next")), HasPermission(Permission.MODERATE))
@@ -207,12 +213,14 @@ async def report_view(cb: CallbackQuery, callback_data: AdmCB, session: AsyncSes
     if callback_data.x == ReportTarget.CONFESSION:
         item = await session.get(Confession, callback_data.id)
         text = confessions.render_for_moderator(item) if item else None
+        photo = item.photo_file_id if item else None
     elif callback_data.x == ReportTarget.ADVERTISEMENT:
         ad = await session.get(Advertisement, callback_data.id)
         text = marketplace.render(ad, await session.get(User, ad.user_id), public=False) if ad else None
         item = ad  # type: ignore[assignment]
+        photo = ad.photo_file_id if ad else None
     else:
-        text, item = None, None
+        text, item, photo = None, None, None
     if text is None or item is None:
         await cb.answer(texts.EXPIRED_BUTTON, show_alert=True)
         return
@@ -221,7 +229,13 @@ async def report_view(cb: CallbackQuery, callback_data: AdmCB, session: AsyncSes
         [btn("🗑 شيل المحتوى", AdmCB(s="rep", a="rm", id=callback_data.id, x=callback_data.x)),
          btn("✅ رفض البلاغات", AdmCB(s="rep", a="ok", id=callback_data.id, x=callback_data.x))],
     ]
-    await show(cb, f"🚩 بلاغ على المحتوى · {status}\n\n{text}", back_admin(rows, back=AdmCB(s="rep")))
+    body = f"🚩 بلاغ على المحتوى · {status}\n\n{text}"
+    if photo and len(body) > 1024:
+        await show(cb, body, None)
+        body = f"📷 الصورة المرفقة بالمحتوى #{callback_data.id}"
+        await show_media(cb, body, back_admin(rows, back=AdmCB(s="rep")), photo, replace=False)
+        return
+    await show_media(cb, body, back_admin(rows, back=AdmCB(s="rep")), photo)
 
 
 @router.callback_query(AdmCB.filter((F.s == "rep") & F.a.in_({"rm", "ok"})), HasPermission(Permission.MODERATE))

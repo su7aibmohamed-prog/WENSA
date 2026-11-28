@@ -11,7 +11,7 @@ from app.bot.keyboards.common import btn, grid, markup
 from app.bot.staff import notify_staff
 from app.bot.ui import show
 from app.core import texts
-from app.core.constants import CONFESSION_MAX_LEN, CONFESSION_MIN_LEN
+from app.core.constants import CONFESSION_MAX_LEN, CONFESSION_MIN_LEN, CONFESSION_PHOTO_MAX_LEN
 from app.core.enums import ConfessionKind
 from app.models import User
 from app.services import confessions
@@ -33,12 +33,13 @@ def _back_menu() -> InlineKeyboardMarkup:
 
 async def _submit(ctx: FormContext, values: dict[str, Any]) -> tuple[str, InlineKeyboardMarkup | None]:
     kind = ConfessionKind(ctx.ctx["kind"])
-    await confessions.validate(ctx.session, ctx.user, values["content"])  # invalid input must not consume quota
+    photo = values.get("photo")
+    await confessions.validate(ctx.session, ctx.user, values["content"], photo)  # invalid input must not consume quota
     if ctx.limiter is not None:
         result = await ctx.limiter.hit("confession", ctx.user.telegram_id)
         if not result.allowed:
             raise FormError(texts.RATE_LIMITED)
-    conf = await confessions.submit(ctx.session, ctx.user, kind, values["content"])
+    conf = await confessions.submit(ctx.session, ctx.user, kind, values["content"], photo)
     await ctx.session.commit()
     await notify_staff(
         ctx.bot, ctx.session, f"🗂 مشاركة مجهولة جديدة #{conf.id} مستنية المراجعة.",
@@ -58,10 +59,19 @@ register(
                 texts.CONFESS_PROMPT.format(kind="مشاركتك", min=CONFESSION_MIN_LEN, max=CONFESSION_MAX_LEN),
                 min_len=CONFESSION_MIN_LEN,
                 max_len=CONFESSION_MAX_LEN,
-            )
+            ),
+            Field(
+                "photo",
+                "الصورة",
+                texts.CONFESS_PHOTO_PROMPT,
+                kind="photo",
+                required=False,
+                check=lambda _v, vals: texts.PHOTO_TEXT_TOO_LONG.format(n=CONFESSION_PHOTO_MAX_LEN)
+                if len(vals.get("content", "")) > CONFESSION_PHOTO_MAX_LEN else None,
+            ),
         ],
         on_submit=_submit,
-        preview=lambda v, _l: confessions.preview(v["content"]),
+        preview=lambda v, _l: confessions.preview(v["content"]) + (f"\n\n{texts.PHOTO_ATTACHED}" if v.get("photo") else ""),
         cancel_markup=_back_menu,
     )
 )
@@ -101,5 +111,6 @@ async def mine(cb: CallbackQuery, session: AsyncSession, user: User) -> None:
     lines = [texts.MY_SUBMISSIONS, ""]
     for c in items:
         status = texts.STATUS_LABELS.get(c.status, c.status)  # type: ignore[call-overload]
-        lines.append(f"#{c.id} · {status}\n<i>{esc(truncate(c.content, 80))}</i>\n")
+        pic = " 📷" if c.photo_file_id else ""
+        lines.append(f"#{c.id} · {status}{pic}\n<i>{esc(truncate(c.content, 80))}</i>\n")
     await show(cb, "\n".join(lines), _back_menu())

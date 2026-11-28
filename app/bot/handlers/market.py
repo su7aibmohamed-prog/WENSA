@@ -9,7 +9,7 @@ from app.bot.callbacks import AdmCB, MkCB, Nav, RepCB
 from app.bot.forms import Field, FormContext, FormError, FormSpec, register, start_form
 from app.bot.keyboards.common import btn, grid, markup, pager
 from app.bot.staff import notify_staff
-from app.bot.ui import show
+from app.bot.ui import show, show_media
 from app.core import texts
 from app.core.constants import AD_DESC_MAX, AD_TITLE_MAX, PAGE_SIZE
 from app.core.enums import AdCategory, ContactMethod, ContentStatus, ReportTarget
@@ -39,7 +39,7 @@ async def _submit_ad(ctx: FormContext, v: dict[str, Any]) -> tuple[str, InlineKe
         raise FormError(texts.RATE_LIMITED)
     ad = await marketplace.submit(
         ctx.session, ctx.user, category=v["category"], title=v["title"], description=v["description"],
-        price=v.get("price"), city=v.get("city"), contact_method=v["contact"],
+        price=v.get("price"), city=v.get("city"), contact_method=v["contact"], photo_file_id=v.get("photo"),
     )
     await ctx.session.commit()
     await notify_staff(
@@ -59,6 +59,7 @@ register(
             Field("title", "العنوان", f"اكتب عنوان قصير للإعلان (أقصى حاجة {AD_TITLE_MAX} حرف):", min_len=4, max_len=AD_TITLE_MAX),
             Field("description", "التفاصيل", "اكتب تفاصيل الإعلان (الحالة، المواصفات...).\n⚠️ بدون أرقام تلفونات أو روابط — التواصل بيكون بالطريقة البتختارها.",
                   min_len=10, max_len=AD_DESC_MAX),
+            Field("photo", "الصورة", texts.AD_PHOTO_PROMPT, kind="photo", required=False),
             Field("price", "السعر", "السعر كم؟ (مثلاً: 150 دولار) أو اضغط تخطي:", required=False, max_len=64),
             Field("city", "المدينة", "في ياتو مدينة؟ (أو تخطي عشان نستخدم مدينتك في الحساب)", required=False, max_len=64),
             Field("contact", "التواصل", "المشترين يتواصلوا معاك كيف؟", kind="choice",
@@ -140,7 +141,7 @@ async def view(cb: CallbackQuery, callback_data: MkCB, session: AsyncSession, us
         rows.append([btn("📩 تواصل مع المعلن", MkCB(action="contact", id=ad.id))])
     if ad.user_id != user.id:
         rows.append([btn(texts.REPORT_BUTTON, RepCB(target=ReportTarget.ADVERTISEMENT, id=ad.id))])
-    await show(cb, marketplace.render(ad, seller), markup(rows, back=back))
+    await show_media(cb, marketplace.render(ad, seller), markup(rows, back=back), ad.photo_file_id)
 
 
 @router.callback_query(MkCB.filter(F.action == "new"))

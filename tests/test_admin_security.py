@@ -195,3 +195,16 @@ async def test_non_text_message_during_form_is_rejected_politely(make_client, dp
                     photo=[PhotoSize(file_id="f", file_unique_id="u", width=1, height=1)])
     await dp.feed_update(bot, Update(update_id=99002, message=photo))
     assert tg.sent(3302)[-1].text == texts.FORM_NEED_TEXT
+
+
+async def test_concurrent_taps_from_same_user_never_crash(make_client, errors):
+    import asyncio
+
+    from app.bot.callbacks import ConfCB, Nav
+
+    c = make_client(3400)
+    await c.send("/start")
+    for _ in range(15):
+        await asyncio.gather(c.click(Nav(to="confess").pack()), c.click(ConfCB(action="new", kind="story").pack()),
+                             c.click(Nav(to="profile").pack()))
+    assert not errors, errors

@@ -106,7 +106,9 @@ async def stories(cb: CallbackQuery, callback_data: LoungeCB, session: AsyncSess
     if not items:
         await show(cb, f"{texts.LOUNGE_STORIES}\n\n{texts.NOTHING_HERE}", markup(back=BACK))
         return
-    body = "\n\n".join(f"📖 <b>#{c.id}</b>\n{esc(truncate(c.content, 600))}" for c in items)
+    body = "\n\n".join(
+        f"📖 <b>#{c.id}</b>{' · 📷 الصورة في القناة' if c.photo_file_id else ''}\n{esc(truncate(c.content, 600))}" for c in items
+    )
     nav = pager(lambda p: LoungeCB(action="stories", page=p), page, total, PAGE_SIZE)
     await show(cb, f"<b>{texts.LOUNGE_STORIES}</b>\n\n{body}", markup([nav], back=BACK))
 

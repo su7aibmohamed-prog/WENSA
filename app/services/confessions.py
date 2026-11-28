@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import texts
-from app.core.constants import CONFESSION_MAX_LEN, CONFESSION_MIN_LEN
+from app.core.constants import CONFESSION_MAX_LEN, CONFESSION_MIN_LEN, CONFESSION_PHOTO_MAX_LEN
 from app.core.enums import ConfessionKind, ContentStatus, ModerationItemType
 from app.models import Confession, ModerationQueue, User
 from app.services import content_filter, settings_store
@@ -33,8 +33,10 @@ class SubmissionError(Exception):
         self.message = message
 
 
-async def validate(session: AsyncSession, user: User, content: str) -> str:
+async def validate(session: AsyncSession, user: User, content: str, photo_file_id: str | None = None) -> str:
     content = content.strip()
+    if photo_file_id and len(content) > CONFESSION_PHOTO_MAX_LEN:
+        raise SubmissionError(texts.PHOTO_TEXT_TOO_LONG.format(n=CONFESSION_PHOTO_MAX_LEN))
     if len(content) < CONFESSION_MIN_LEN:
         raise SubmissionError(texts.FORM_TOO_SHORT.format(n=CONFESSION_MIN_LEN))
     if len(content) > CONFESSION_MAX_LEN:
@@ -54,11 +56,13 @@ async def validate(session: AsyncSession, user: User, content: str) -> str:
     return content
 
 
-async def submit(session: AsyncSession, user: User, kind: ConfessionKind, content: str) -> Confession:
+async def submit(session: AsyncSession, user: User, kind: ConfessionKind, content: str,
+                 photo_file_id: str | None = None) -> Confession:
     if user.is_banned:
         raise SubmissionError(texts.BANNED)
-    content = await validate(session, user, content)
+    content = await validate(session, user, content, photo_file_id)
     conf = Confession(
+        photo_file_id=photo_file_id,
         user_id=user.id,
         kind=kind.value,
         content=content,
@@ -89,7 +93,8 @@ def render_for_moderator(conf: Confession) -> str:
     kind = ConfessionKind(conf.kind)
     return (
         f"🗂 <b>مراجعة {KIND_TITLE[kind]} #{conf.id}</b>\n"
-        f"🕒 {conf.created_at:%Y-%m-%d %H:%M} UTC\n🔒 هوية المرسل مخفية\n\n{esc(conf.content)}"
+        f"🕒 {conf.created_at:%Y-%m-%d %H:%M} UTC\n🔒 هوية المرسل مخفية"
+        f"{chr(10) + texts.PHOTO_ATTACHED if conf.photo_file_id else ''}\n\n{esc(conf.content)}"
     )
 
 

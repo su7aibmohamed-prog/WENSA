@@ -67,7 +67,7 @@ class Field:
     key: str
     label: str
     prompt: str
-    kind: str = "text"  # text | int | date | url | choice | lines
+    kind: str = "text"  # text | int | date | url | choice | lines | photo
     required: bool = True
     min_len: int = 1
     max_len: int = 1000
@@ -128,7 +128,11 @@ async def _resolve_choices(fld: Field, session: AsyncSession, user: User, values
 
 async def _ask(event: Message | CallbackQuery, state: FSMContext, session: AsyncSession, user: User, error: str | None = None) -> None:
     data = await state.get_data()
-    spec = FORMS[data["form"]]
+    spec = FORMS.get(data.get("form", ""))
+    if spec is None or data.get("idx", 0) >= len(_fields(spec, data.get("only"))):
+        await state.clear()  # state vanished (e.g. cleared by another action): fail safe, never crash
+        await show(event, texts.CANCELLED, home_only())
+        return
     flds = _fields(spec, data["only"])
     fld = flds[data["idx"]]
     choices = await _resolve_choices(fld, session, user, data["values"])
@@ -223,6 +227,9 @@ def _default_preview(flds: list[Field], values: dict[str, Any], labels: dict[str
         if f.when is not None and not f.when(values):
             continue
         v = values.get(f.key)
+        if f.kind == "photo":
+            lines.append(f"<b>{esc(f.label)}:</b> {texts.PHOTO_ATTACHED if v else '—'}")
+            continue
         shown = labels.get(f.key) or ("\n".join(v) if isinstance(v, list) else v)
         lines.append(f"<b>{esc(f.label)}:</b> {esc(truncate(str(shown), 700)) if shown not in (None, '') else '—'}")
     return "\n".join(lines)
@@ -333,12 +340,59 @@ async def on_text(message: Message, state: FSMContext, session: AsyncSession, us
     if fld.kind == "choice":
         await message.answer(texts.FORM_CHOOSE_FROM_BUTTONS)
         return
+    if fld.kind == "photo":
+        await _ask(message, state, session, user, error=texts.FORM_NEED_PHOTO)
+        return
     try:
         value = parse_value(fld, message.text or "", data["values"])
     except FormError as e:
         await _ask(message, state, session, user, error=e.message)
         return
     await _store_and_advance(message, state, session, user, fld.key, value, None)
+
+
+def _current_field(data: dict[str, Any]) -> Field | None:
+    spec = FORMS.get(data.get("form", ""))
+    if spec is None:
+        return None
+    flds = _fields(spec, data["only"])
+    return flds[data["idx"]] if data["idx"] < len(flds) else None
+
+
+@router.message(FormStates.filling, F.photo)
+@router.message(FormStates.confirming, F.photo)
+async def on_photo(message: Message, state: FSMContext, session: AsyncSession, user: User) -> None:
+    data = await state.get_data()
+    if message.media_group_id and data.get("album_seen") == message.media_group_id:
+        return  # only the first photo of an album is used; ignore the rest silently
+    if await state.get_state() == FormStates.confirming.state:
+        await message.answer(texts.FORM_CHOOSE_FROM_BUTTONS)
+        return
+    fld = _current_field(data)
+    if fld is None:
+        await state.clear()
+        return
+    if fld.kind != "photo":
+        await message.answer(texts.FORM_NEED_TEXT)
+        return
+    file_id = message.photo[-1].file_id  # type: ignore[index]  # largest size
+    if fld.check:
+        err = fld.check(file_id, data["values"])
+        if err:
+            await _ask(message, state, session, user, error=err)
+            return
+    if message.media_group_id:
+        await state.update_data(album_seen=message.media_group_id)
+    await _store_and_advance(message, state, session, user, fld.key, file_id, None)
+
+
+@router.message(FormStates.filling, F.document)
+async def on_document(message: Message, state: FSMContext) -> None:
+    fld = _current_field(await state.get_data())
+    if fld is not None and fld.kind == "photo":
+        await message.answer(texts.FORM_PHOTO_AS_FILE)
+    else:
+        await message.answer(texts.FORM_NEED_TEXT)
 
 
 @router.message(FormStates.filling, ~F.text.startswith("/"))

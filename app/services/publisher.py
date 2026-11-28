@@ -47,15 +47,16 @@ class Publisher:
         self.session = session
 
     async def publish(
-        self, key: ChannelKey, text: str, markup: InlineKeyboardMarkup | None = None
+        self, key: ChannelKey, text: str, markup: InlineKeyboardMarkup | None = None, photo: str | None = None
     ) -> Published:
         chat_id = await settings_store.get_channel(self.session, key)
         if chat_id is None:
             raise PublishError(f"{CHANNEL_LABELS[key]} ما متضبطة. اضبطها من ⚙️ القنوات.")
         try:
-            msg = await self.bot.send_message(
-                chat_id, text, reply_markup=markup, disable_web_page_preview=True
-            )
+            if photo:
+                msg = await self.bot.send_photo(chat_id, photo, caption=text, reply_markup=markup)
+            else:
+                msg = await self.bot.send_message(chat_id, text, reply_markup=markup, disable_web_page_preview=True)
         except TelegramForbiddenError as e:
             log.warning("publish.forbidden", channel=key.value, error=str(e))
             raise PublishError(f"البوت ما عنده صلاحية نشر في {CHANNEL_LABELS[key]}.") from e

@@ -29,6 +29,8 @@ class Confession(TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    # Telegram file_id of an attached compressed photo (Telegram strips EXIF from compressed photos).
+    photo_file_id: Mapped[str | None] = mapped_column(String(256))
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     channel_chat_id: Mapped[int | None] = mapped_column(BigInteger)
     channel_message_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -47,6 +49,7 @@ class Advertisement(TimestampMixin, Base):
     country: Mapped[str | None] = mapped_column(String(64))
     city: Mapped[str | None] = mapped_column(String(64))
     contact_method: Mapped[str] = mapped_column(String(16), nullable=False)
+    photo_file_id: Mapped[str | None] = mapped_column(String(256))
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     channel_chat_id: Mapped[int | None] = mapped_column(BigInteger)

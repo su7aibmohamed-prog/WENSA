@@ -11,13 +11,18 @@ from app.utils.timeutil import now_utc
 from tests.conftest import SUPER_ADMIN
 
 
-async def _post_ad(c, contact_index: int = 1, title="آيفون 13 نضيف") -> None:
+async def _post_ad(c, contact_index: int = 1, title="آيفون 13 نضيف", photo: str | None = None,
+                   description: str = "الجهاز بحالة ممتازة مع الشاحن والكرتونة") -> None:
     await c.send("/start")
     await c.click(Nav(to="market").pack())
     await c.click(MkCB(action="new").pack())
     await c.click(FormCB(action="pick", i=0).pack())          # electronics
     await c.send(title)
-    await c.send("الجهاز بحالة ممتازة مع الشاحن والكرتونة")
+    await c.send(description)
+    if photo:
+        await c.send_photo(photo)
+    else:
+        await c.click(FormCB(action="skip").pack())            # photo
     await c.click(FormCB(action="skip").pack())                # price
     await c.click(FormCB(action="skip").pack())                # city
     await c.click(FormCB(action="pick", i=contact_index).pack())  # 0=username, 1=relay

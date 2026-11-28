@@ -49,7 +49,7 @@ wensa/
 │   └── admin/                 # admin panel: home/stats/logs/admins/channels/words/broadcast, moderation & reports,
 │                              # users & points, generic content CRUD, quizzes & competitions
 ├── migrations/                # Alembic (async) — initial schema
-├── tests/                     # 58 tests on real PostgreSQL + Redis (see §9)
+├── tests/                     # 66 tests on real PostgreSQL + Redis (see §9)
 ├── scripts/                   # seed.py, backup.sh, restore.sh
 ├── docker/entrypoint.sh       # runs `alembic upgrade head` then starts the bot
 ├── Dockerfile · docker-compose.yml · requirements*.txt · alembic.ini · pyproject.toml · .env.example
@@ -66,6 +66,8 @@ wensa/
 | **Moderation** | Row-locked (`SELECT … FOR UPDATE`) and idempotent approve/reject. If channel publishing fails, the item stays pending and the admin sees the reason. Owners are notified after commit. |
 | **Spam** | Redis rate limits (global + per action: 3 confessions/h, 3 ads/day, 10 reports/day, 5 seller contacts/h); link/@mention/phone blocking in anonymous content and ads (incl. Eastern-Arabic digits); banned-word list with Arabic normalisation (tashkeel, letter variants, elongation) editable from the admin panel; 7-day duplicate detection. Invalid submissions don't consume quota. |
 | **Privacy in marketplace** | Seller chooses "show my @username" or "contact via bot". Relay contact requires the buyer's explicit consent to share their account with the seller. |
+| **Photos** | Stored as Telegram `file_id` (no media stored on our servers). Only compressed photos are accepted — image *files* are refused because they can carry EXIF metadata such as GPS location; Telegram strips EXIF from compressed photos. Users are warned not to include faces/names in anonymous photos, and moderators see the photo before anything is published. Captions are kept under Telegram's 1024-char limit (≤900 chars of text with a confession photo; long ad descriptions are shortened in the caption). Albums: the first photo is used, the rest ignored silently. |
+| **Concurrency** | Per-user event isolation (Redis lock in production) serialises a user's updates so rapid double-taps can't race on conversation state. |
 | **Errors** | Telegram errors handled per call (Forbidden → user marked `blocked_bot`; RetryAfter → backoff); global error handler replies politely and logs; secrets/tokens and message content are redacted from logs. |
 
 ---
@@ -76,11 +78,11 @@ wensa/
 💼 فرصتك · 🛍 السوق السوداني · 🎵 الفن والطرب · 👥 مجتمعنا · 📍 دليلك · 👤 حسابي · ⭐ نقاطي · 📢 شارك البوت.
 Every screen has 🔙 back and 🏠 home; navigation edits the message in place (no chat clutter).
 
-- **Confessions:** confession / story / question / anonymous message → preview → moderation queue → admin approve/reject (with reason) → published to the confessions channel with a 🚩 report button; "my submissions" with status.
+- **Confessions:** confession / story / question / anonymous message, with an optional photo → preview → moderation queue → admin approve/reject (with reason) → published to the confessions channel with a 🚩 report button; "my submissions" with status.
 - **Lounge:** jokes, Sudanese expressions, cultural questions, daily discussion (latest + "🔄 another"), daily poll with live results, approved member stories, "share your story".
 - **Challenges:** question of the day, general & Sudanese-culture quizzes (random unanswered), competitions with leaderboards, competition history with winners, weekly & monthly leaderboards.
 - **Opportunities:** jobs, scholarships, free courses, remote, training, volunteering — title, description, location, deadline, apply link; expired deadlines hidden.
-- **Marketplace:** 5 categories, guided ad form, admin review, 30-day expiry, privacy-respecting contact, reporting, withdraw own ads.
+- **Marketplace:** 5 categories, guided ad form with an optional product photo, admin review, 30-day expiry, privacy-respecting contact, reporting, withdraw own ads.
 - **Culture:** artists, music recommendations, poetry, literary quotes, cultural facts — links to official sources only (no media redistribution).
 - **Community:** interest selection, suggested communities (by interests/city), all communities with invite links, aggregate-only city discovery (opt-in, no identities), upcoming events.
 - **Directory:** services / initiatives / organizations / businesses, browse by country → city, text search.
@@ -181,7 +183,8 @@ publish failure keeps pending, ban without reveal, audited reveal), reports (ded
 marketplace (E2E form, review, relay contact with consent, expiry, withdraw, ownership), admin authorization
 (non-staff, username impostor, moderator/admin limits, revoked role mid-form, env super-admin protection),
 rate limiting & throttling, content filter, admin content CRUD + channel publish/edit, scheduler jobs,
-broadcast, commands during forms, group-chat isolation, and two **button crawlers** that click every reachable
+broadcast, commands during forms, group-chat isolation, photo attachments (review, publishing, caption limits,
+image-file refusal, albums), concurrent taps from the same user, and two **button crawlers** that click every reachable
 inline button as a user (~150) and as a super admin (~340). One test launches the real `python -m app`
 process against a local fake Bot API server (polling, Redis FSM, graceful SIGTERM shutdown).
 
@@ -199,7 +202,7 @@ Use them for the bot avatar and channel covers. Tone: short, warm Sudanese Arabi
 ## 12. Known limitations / next steps
 
 - Not yet exercised against the live Telegram servers from this build environment (no outbound access to `api.telegram.org`); verify with a real token before launch (§5–6).
-- Text-only submissions (no photos in ads/confessions yet).
+- One photo per confession/ad (no multi-photo albums); photos are reviewed by humans, not scanned automatically.
 - Moderation is rules + human review (no ML classifier).
 - Quiz questions can be disabled but not edited after creation.
 - Expired ads are hidden and contact is disabled, but the original channel post is not edited.
